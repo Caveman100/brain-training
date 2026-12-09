@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#FFFFFF">
+<meta name="theme-color" content="#0B0E0C">
 <title>Brain Training</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
@@ -12,8 +12,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:ital,wght@0,300;0,400;0,500;0,600;1,300&display=swap" rel="stylesheet">
 <style>
   :root{
-    --bg:#FFFFFF; --ink:#3F4542; --muted:#8A918D; --sage:#7F9D87; --sage-dark:#667F6D;
-    --sage-soft:#EEF3EF; --line:#E7EBE8;
+    /* dark theme: low contrast so the menu is not a bright flash next to the black training screen */
+    color-scheme:dark;
+    --bg:#0B0E0C; --card:#131815; --ink:#C9D1CB; --muted:#7A827D; --sage:#7F9D87; --sage-dark:#9DB8A4;
+    --sage-soft:#1A221D; --line:#252B27;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;background:var(--bg);color:var(--ink);
@@ -26,7 +28,7 @@
 
   /* home */
   .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:22px}
-  .seg button{font:inherit;font-size:17px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:14px;padding:12px 0;cursor:pointer}
+  .seg button{font:inherit;font-size:17px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:14px;padding:12px 0;cursor:pointer}
   .seg button.sel{border-color:var(--sage);background:var(--sage-soft);color:var(--sage-dark);font-weight:600}
   .list{list-style:none;margin:0 0 28px;padding:0}
   .list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 2px;border-bottom:1px solid var(--line);font-size:16px;font-weight:300}
@@ -37,9 +39,9 @@
   .list li.ex-row{flex-direction:column;align-items:stretch;gap:8px}
   .ex-top{display:flex;align-items:center;gap:6px}
   .exname{flex:1;font:inherit;font-size:16px;font-weight:300;color:var(--ink);border:1px solid transparent;border-bottom-color:var(--line);border-radius:10px;padding:6px 8px;background:transparent}
-  .exname:focus{outline:none;border-color:var(--sage);background:#fff}
+  .exname:focus{outline:none;border-color:var(--sage);background:var(--card)}
   .ex-dur{display:flex;gap:8px;padding-left:24px}
-  .ex-dur select{font:inherit;font-size:14px;color:var(--sage-dark);border:1px solid var(--line);border-radius:10px;padding:6px 8px;background:#fff}
+  .ex-dur select{font:inherit;font-size:14px;color:var(--sage-dark);border:1px solid var(--line);border-radius:10px;padding:6px 8px;background:var(--card)}
   /* training controls: hidden until the screen is tapped */
   .controls{display:grid;gap:10px}
   .controls .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -64,15 +66,15 @@
   .num{width:var(--sz);height:var(--sz);border-radius:50%;display:flex;align-items:center;justify-content:center;
     font-size:calc(var(--sz) * .47);font-weight:300;color:var(--sage-dark);background:var(--sage-soft);
     opacity:.45;transition:opacity .25s ease, transform .25s ease, background .25s ease}
-  .num.on{opacity:1;transform:scale(1.05);background:#E2EBE4}
+  .num.on{opacity:1;transform:scale(1.05);background:#24302A}
   .hidden-nums .num{color:transparent}
 
   .go{width:100%;border:0;border-radius:999px;padding:19px;font:inherit;font-size:18px;font-weight:500;
-    letter-spacing:.4px;color:#fff;background:var(--sage);cursor:pointer;transition:background .2s}
+    letter-spacing:.4px;color:var(--bg);background:var(--sage);cursor:pointer;transition:background .2s}
   .go.stop{background:var(--sage-dark)}
   .go:disabled{opacity:.45}
   .go:active{filter:brightness(.96)}
-  .settings-btn{width:100%;margin-top:12px;border:1px solid var(--line);background:#fff;color:var(--ink);
+  .settings-btn{width:100%;margin-top:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);
     border-radius:999px;padding:15px;font:inherit;font-size:16px;cursor:pointer}
 
   /* during training: black screen, only the timer (and Number wall numbers) */
@@ -87,12 +89,12 @@
   body.running .num.on{background:#1E2621}
   body.running .go.stop{background:transparent;border:1px solid #2A2F2C;color:#5C625F}
   body.running #mic{color:#3A403C}
-  footer{background:var(--sage);color:#fff;font-size:13px;line-height:1.55;text-align:center;padding:22px 24px 26px;font-weight:300}
+  footer{background:var(--card);color:var(--muted);font-size:13px;line-height:1.55;text-align:center;padding:22px 24px 26px;font-weight:300}
 
   /* settings sheet (from Talvæg) */
-  .veil{position:fixed;inset:0;background:rgba(40,48,44,.28);opacity:0;pointer-events:none;transition:opacity .25s}
+  .veil{position:fixed;inset:0;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .25s}
   .veil.open{opacity:1;pointer-events:auto}
-  .sheet{position:fixed;left:0;right:0;bottom:0;max-height:88vh;overflow:auto;background:#fff;
+  .sheet{position:fixed;left:0;right:0;bottom:0;max-height:88vh;overflow:auto;background:var(--card);
     border-radius:24px 24px 0 0;padding:10px 22px 28px;transform:translateY(105%);transition:transform .3s ease;
     max-width:520px;margin:0 auto;box-shadow:0 -8px 30px rgba(0,0,0,.08)}
   .sheet.open{transform:none}
@@ -109,13 +111,13 @@
   input[type=range]{width:100%;-webkit-appearance:none;appearance:none;height:4px;border-radius:4px;
     background:var(--sage-soft);outline:none;margin:6px 0}
   input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;border-radius:50%;
-    background:var(--sage);border:4px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.18)}
-  input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--sage);border:4px solid #fff}
+    background:var(--sage);border:4px solid var(--card);box-shadow:0 1px 4px rgba(0,0,0,.18)}
+  input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--sage);border:4px solid var(--card)}
   .switch{display:flex;justify-content:space-between;align-items:center;font-size:15px}
   .tog{position:relative;width:50px;height:30px;flex:none}
   .tog input{opacity:0;width:0;height:0}
   .tog i{position:absolute;inset:0;border-radius:30px;background:var(--line);transition:.2s}
-  .tog i:before{content:"";position:absolute;width:24px;height:24px;left:3px;top:3px;border-radius:50%;background:#fff;
+  .tog i:before{content:"";position:absolute;width:24px;height:24px;left:3px;top:3px;border-radius:50%;background:var(--ink);
     box-shadow:0 1px 3px rgba(0,0,0,.15);transition:.2s}
   .tog input:checked + i{background:var(--sage)}
   .tog input:checked + i:before{transform:translateX(20px)}
@@ -124,7 +126,7 @@
   .vopt input{accent-color:var(--sage);width:18px;height:18px;margin:0}
   .vopt.sel{border-color:var(--sage);background:var(--sage-soft)}
   .vopt small{display:block;color:var(--muted);font-size:12.5px}
-  .test{font:inherit;font-size:14px;border:1px solid var(--line);background:#fff;color:var(--ink);
+  .test{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);
     border-radius:999px;padding:9px 16px;margin-top:12px;cursor:pointer}
   .hint{color:var(--muted);font-size:13.5px;line-height:1.5;margin:10px 0}
   .files{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
@@ -163,7 +165,7 @@
     <div class="status" id="status"></div>
     <div class="step" id="mic"></div>
     <div class="controls" id="controls">
-      <div class="pair"><button class="go" id="ctlGo">Continue</button><button class="settings-btn" id="ctlSkip">Skip</button></div>
+      <button class="go" id="ctlNext">Next</button>
       <div class="pair"><button class="settings-btn" id="ctlSet">Settings</button><button class="go stop" id="stopBtn">Stop</button></div>
     </div>
   </div>
@@ -465,7 +467,7 @@
 
   // ---------- headset button (Media Session) ----------
   // Android only sends headset buttons to a page that is playing an <audio>, so a silent loop plays during a session.
-  let headset = null; // current receiver: c => void, c = "go" | "skip"
+  let headset = null, inTimer = false; // current receiver: c => void, c = "go" | "skip"
   let silence = null;
   function silentWav(sec){
     const rate = 8000, n = rate * sec, b = new ArrayBuffer(44 + n), v = new DataView(b);
@@ -557,11 +559,11 @@
         if (left <= 0) fin();
       }, 100);
       timers.push(iv);
-      const fin = heard => { clearInterval(iv); pending.delete(fin); headset = null; stopListening(); res(heard); };
+      const fin = heard => { clearInterval(iv); pending.delete(fin); headset = null; inTimer = false; stopListening(); res(heard); };
       pending.add(fin);
       // only "skip" counts here; "continue" or a tap must not end a running round
       const onCmd = c => { if (c === "skip"){ ensureCtx(); ding(); fin("skip"); } };
-      headset = onCmd;
+      headset = onCmd; inTimer = true;
       const stopListening = listenFor(onCmd);
       setStatus("Go");  // listenFor may have written "Tap to continue": taps don't apply to a running round
     });
@@ -588,7 +590,7 @@
   // ---------- session ----------
   // Training screen: full screen hides the phone's status/navigation bars; theme-color is the fallback.
   function darkBars(on){
-    document.querySelector("meta[name=theme-color]").content = on ? "#000000" : "#FFFFFF";
+    document.querySelector("meta[name=theme-color]").content = on ? "#000000" : "#0B0E0C";
     try{
       if (on && !document.fullscreenElement && document.documentElement.requestFullscreen)
         document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
@@ -699,8 +701,8 @@
     clearTimeout(ctlTimer); ctlTimer = setTimeout(() => $("controls").classList.remove("show"), 5000);
   });
   // buttons act like the voice / headset: "headset" holds whoever is waiting right now
-  $("ctlGo").addEventListener("click", () => { if (headset) headset("go"); });
-  $("ctlSkip").addEventListener("click", () => { if (headset) headset("skip"); });
+  // one button: continue while the app waits for you, skip to the next exercise while a timer runs
+  $("ctlNext").addEventListener("click", () => { if (headset) headset(inTimer ? "skip" : "go"); });
   $("ctlSet").addEventListener("click", () => { stopSession("Settings"); window.scrollTo(0, 0); });
 
   $("stopBtn").addEventListener("click", () => stopSession());

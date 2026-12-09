@@ -89,11 +89,21 @@ async (shared) => {
   check("buttons hidden before tap", await page.evaluate(() => getComputedStyle(document.getElementById("controls")).opacity === "0"), "visible");
   await page.mouse.click(195, 100);
   await page.waitForFunction(() => getComputedStyle(document.getElementById("controls")).opacity === "1");
-  await page.getByRole("button", { name: "Continue" }).click();
-  check("Continue button starts the round", await page.waitForFunction(() => !document.getElementById("stage").hidden, null, { timeout: 5000 }).then(() => true, () => false), "no");
+  await page.getByRole("button", { name: "Next" }).click();
+  check("Next while waiting = continue (round starts)", await page.waitForFunction(() => !document.getElementById("stage").hidden, null, { timeout: 5000 }).then(() => true, () => false), "no");
   await page.mouse.click(195, 100);
   await page.getByRole("button", { name: "Settings" }).click();
   check("Settings button stops and shows start screen", await page.evaluate(() => !document.body.classList.contains("running") && !document.getElementById("home").hidden), "not home");
+
+  // 5a. Next during a running timer = skip to the next exercise (program A: Throw ball on wall, 1 s rounds)
+  await page.getByRole("button", { name: "Program A" }).click();
+  await page.evaluate(() => { window.__spoken = []; window.__answers = ["ready", "hmm"]; }); // "hmm" = mic hears nothing during the timer
+  await page.getByRole("button", { name: "Start" }).click();
+  await page.waitForFunction(() => document.getElementById("left").textContent === "0:01" && window.__spoken.includes("Say ready"));
+  await page.evaluate(() => document.getElementById("ctlNext").click());
+  check("Next during timer skips the exercise", await page.waitForFunction(() => window.__spoken.includes("Headbang") && !window.__spoken.includes("Stop"), null, { timeout: 3000 }).then(() => true, () => false), "no skip");
+  await page.evaluate(() => document.getElementById("stopBtn").click());
+  await page.getByRole("button", { name: "Program B" }).click();
 
   // 5b. Edit exercise 1 of program B: name + 1 round; used in training and kept after reload
   const first = page.locator("#list li").first();
