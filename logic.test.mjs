@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-const { PROGRAMS, programForDay, isCommand, buildSteps } = createRequire(import.meta.url)("./logic.js");
+const { PROGRAMS, programForDay, command, buildSteps } = createRequire(import.meta.url)("./logic.js");
 
 test("programForDay", () => {
   assert.equal(programForDay(new Date(2026, 11, 7)), "A");  // Mon
@@ -11,13 +11,15 @@ test("programForDay", () => {
   assert.equal(programForDay(new Date(2026, 11, 13)), null); // Sun
 });
 
-test("isCommand", () => {
-  assert.ok(isCommand("Continue"));
-  assert.ok(isCommand("ok fortsæt"));
-  assert.ok(isCommand("I'm ready"));
-  assert.ok(!isCommand("hello"));
-  assert.ok(!isCommand(""));
-  assert.ok(!isCommand("starting")); // whole words only
+test("command", () => {
+  assert.equal(command("Continue"), "go");
+  assert.equal(command("ok fortsæt"), "go");
+  assert.equal(command("I'm ready"), "go");
+  assert.equal(command("Skip"), "skip");
+  assert.equal(command("skip it, continue"), "skip"); // skip wins
+  assert.equal(command("hello"), null);
+  assert.equal(command(""), null);
+  assert.equal(command("starting"), null); // whole words only
 });
 
 test("PROGRAMS", () => {

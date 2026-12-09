@@ -128,7 +128,7 @@
   </div>
 </div>
 <footer>Keep the screen on during training – sound and listening stop if the phone locks.<br>
-  Tap anywhere instead of speaking if the app does not hear you.</footer>
+  Say “skip” to jump to the next exercise. Tap anywhere if the app does not hear you.</footer>
 
 <div class="veil" id="veil"></div>
 <div class="sheet" id="sheet" role="dialog" aria-label="Number wall settings">
@@ -368,6 +368,7 @@
   }
   const chime = () => tone([[659.25,0],[880,0.16],[1318.5,0.32]], 0.22, 1.1);
   const beep = () => tone([[880,0]], 0.25, 0.25);
+  const ding = () => tone([[784,0],[1175,0.09]], 0.3, 0.3);
 
   // ---------- voice ----------
   let sid = 0, sessions = 0; // sid = running session id, 0 = none. Old awaits compare their id and bail out.
@@ -400,12 +401,13 @@
   function waitForCommand(){
     return new Promise(res => {
       let done = false, rec = null;
-      const tap = e => { if (!e.target.closest("#stopBtn")) fin(); };
-      const fin = () => {
+      const tap = e => { if (!e.target.closest("#stopBtn")) fin("go"); };
+      const fin = heard => { // heard: "go" | "skip" | undefined (Stop)
         if (done) return; done = true; pending.delete(fin);
+        if (heard){ ensureCtx(); ding(); } // confirm the command was heard (not on Stop)
         document.removeEventListener("pointerdown", tap);
         if (rec){ rec.onend = null; try{ rec.abort(); }catch(e){} }
-        later(res, 400); // let Bluetooth headsets leave mic mode before the next prompt
+        later(() => res(heard), 400); // let Bluetooth headsets leave mic mode before the next prompt
       };
       pending.add(fin);
       document.addEventListener("pointerdown", tap);
@@ -418,7 +420,7 @@
         rec = new R(); rec.lang = "en-US"; rec.continuous = true; rec.interimResults = true;
         rec.onresult = e => {
           for (let i = e.resultIndex; i < e.results.length; i++)
-            if (Logic.isCommand(e.results[i][0].transcript)) return fin();
+          { const c = Logic.command(e.results[i][0].transcript); if (c) return fin(c); }
           fails = 0;
         };
         rec.onerror = e => {
@@ -483,8 +485,12 @@
     $("home").hidden = true; $("session").hidden = false; $("stage").hidden = true;
     lockScreen();
     const exs = Logic.PROGRAMS[key];
-    let n = 0, prev = null;
-    for (const st of Logic.buildSteps(exs)){
+    const steps = Logic.buildSteps(exs);
+    let n = 0, heard;
+    // "skip" in any wait jumps to the next exercise
+    const skipTo = i => { while (i + 1 < steps.length && steps[i + 1].type !== "announce") i++; return i; };
+    for (let i = 0; i < steps.length; i++){
+      const st = steps[i];
       if (!live()) return;
       if (st.type === "announce"){
         n++;
@@ -494,7 +500,7 @@
         $("left").textContent = st.ex.rounds ? fmtClock(st.ex.seconds) : "";
         setStatus(st.ex.rounds ? "Say “ready”" : "Say “continue” when done");
         await say(st.ex.name);
-        if (st.ex.rounds){ if (!live()) return; await say("Say ready"); if (!live()) return; await waitForCommand(); }
+        if (st.ex.rounds){ if (!live()) return; await say("Say ready"); if (!live()) return; heard = await waitForCommand(); }
       } else if (st.type === "round"){
         const sec = FAST ? 1 : st.ex.seconds;
         $("round").textContent = st.of > 1 ? "Round " + st.round + " of " + st.of : "";
@@ -504,11 +510,9 @@
         await say("Stop");
       } else {
         setStatus(st.say.replace("Say continue", "Say “continue”"));
-        if (prev === "round") await say(st.say); // untimed: the name was enough, just listen
-        if (!live()) return;
-        await waitForCommand();
+        heard = await waitForCommand(); // silent: "Stop" or the name already told the user
       }
-      prev = st.type;
+      if (heard === "skip"){ heard = null; i = skipTo(i); }
     }
     if (!live()) return;
     $("exName").textContent = "All done"; $("step").textContent = $("round").textContent = $("left").textContent = "";

@@ -1,42 +1,67 @@
 // Browser smoke test (run via Playwright MCP browser_run_code_unsafe with filename).
-// Fakes speech in/out, runs program B in fast mode to the end, then checks Stop mid-session.
-async (page) => {
+// Fakes speech in/out and runs program B in fast mode (1 s rounds). Returns {ok, failures, ...}.
+async (shared) => {
+  const page = await shared.context().newPage(); // fresh tab: init scripts from earlier runs would stack up
   const url = "file:///" + "C:/Users/hebsg/OneDrive/Documents/3 Projekter/Spil/Digitale spil/Hjernetystelses øvelser/index.html?fast=1";
   await page.addInitScript(() => {
     window.__spoken = [];
-    window.__recStarts = 0;
+    window.__answers = [];  // what the fake user says at each wait; default "continue"
+    window.__dings = 0;     // confirmation sound = oscillator at 784 Hz
+    // init scripts pile up across MCP runs on the same page: count from one place only
+    window.__oscFreqs = window.__oscFreqs || (() => {
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (...a) { if (this.frequency.value === 784) window.__dings++; return start.apply(this, a); };
+      return true;
+    })();
     speechSynthesis.speak = u => { window.__spoken.push(u.text); setTimeout(() => u.onend && u.onend(), 10); };
     window.webkitSpeechRecognition = window.SpeechRecognition = class {
       start() {
-        window.__recStarts++;
-        this._t = setTimeout(() => this.onresult && this.onresult({ resultIndex: 0, results: [[{ transcript: "ok continue" }]] }), 300);
+        this._t = setTimeout(() => this.onresult && this.onresult({ resultIndex: 0, results: [[{ transcript: window.__answers.shift() || "continue" }]] }), 300);
       }
       abort() { clearTimeout(this._t); }
-      stop() { clearTimeout(this._t); }
     };
   });
-  const errors = [];
+  const errors = [], failures = [];
+  const check = (name, cond, got) => { if (!cond) failures.push(name + ": " + JSON.stringify(got)); };
   page.on("pageerror", e => errors.push(String(e)));
+  const run = async answers => {
+    await page.evaluate(a => { window.__spoken = []; window.__dings = 0; window.__answers = a; }, answers);
+    await page.getByRole("button", { name: "Start" }).click();
+    await page.waitForFunction(() => window.__spoken.includes("All done. Well done."), null, { timeout: 90000 });
+    await page.waitForSelector("#home:not([hidden])");
+    return page.evaluate(() => ({ spoken: window.__spoken, dings: window.__dings }));
+  };
+
   await page.goto(url);
   await page.getByRole("button", { name: "Program B" }).click();
-  await page.getByRole("button", { name: "Start" }).click();
-  await page.waitForFunction(() => window.__spoken.includes("All done. Well done."), null, { timeout: 90000 });
-  await page.waitForSelector("#home:not([hidden])");
-  const spoken = await page.evaluate(() => window.__spoken);
 
-  // Stop mid-session: start again, stop during the first number-wall round
-  await page.evaluate(() => { window.__spoken = []; });
+  // 1. Full run: after a round only "Stop" is spoken, never a pause prompt
+  const full = await run([]);
+  check("full run order", JSON.stringify(full.spoken) === JSON.stringify([
+    "Number wall", "Say ready", "Stop", "Stop", "Stop",
+    "80s dance move with a ball", "Eye jumps sideways", "Eye jumps, focus shift",
+    "Look at a point while moving head sideways", "Say ready", "Stop", "Stop", "Stop",
+    "Burpees", "All done. Well done."]), full.spoken);
+  check("one ding per command (12 waits)", full.dings === 12, full.dings);
+
+  // 2. Skip at "ready" of Number wall, and skip after round 1 of the head exercise
+  const skip = await run(["skip", "continue", "continue", "continue", "ready", "skip"]);
+  check("skip run order", JSON.stringify(skip.spoken) === JSON.stringify([
+    "Number wall", "Say ready",
+    "80s dance move with a ball", "Eye jumps sideways", "Eye jumps, focus shift",
+    "Look at a point while moving head sideways", "Say ready", "Stop",
+    "Burpees", "All done. Well done."]), skip.spoken);
+
+  // 3. Stop mid number wall: nothing more is spoken (click via DOM: the button moves while numbers show)
+  await page.evaluate(() => { window.__spoken = []; window.__answers = []; });
   await page.getByRole("button", { name: "Start" }).click();
   await page.waitForFunction(() => !document.getElementById("stage").hidden, null, { timeout: 10000 });
-  await page.getByRole("button", { name: "Stop" }).click();
-  const after = await page.evaluate(() => window.__spoken.length);
+  const before = await page.evaluate(() => { document.getElementById("stopBtn").click(); return window.__spoken.length; });
   await page.waitForTimeout(3000);
-  const later = await page.evaluate(() => ({ n: window.__spoken.length, home: !document.getElementById("home").hidden }));
+  const after = await page.evaluate(() => ({ n: window.__spoken.length, home: !document.getElementById("home").hidden }));
+  check("stop", after.home && after.n === before, after);
 
-  return {
-    errors,
-    spokenCount: spoken.length,
-    spoken,
-    stopOk: later.home && later.n === after,
-  };
+  check("no page errors", errors.length === 0, errors);
+  await page.close();
+  return { ok: failures.length === 0, failures };
 }

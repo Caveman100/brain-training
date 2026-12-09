@@ -22,8 +22,14 @@
   // getDay(): 0 = Sunday
   const programForDay = date => [null, "A", "B", "A", "B", "A", "B"][date.getDay()];
 
-  const COMMANDS = new Set(["ready", "continue", "next", "go", "start", "parat", "klar", "fortsæt", "videre", "næste"]);
-  const isCommand = text => (text || "").toLowerCase().split(/[^a-zæøå]+/).some(w => COMMANDS.has(w));
+  const GO = new Set(["ready", "continue", "next", "go", "start", "parat", "klar", "fortsæt", "videre", "næste"]);
+  const SKIP = new Set(["skip", "spring"]);
+  // -> "skip" | "go" | null. Skip wins if both are heard.
+  function command(text) {
+    const words = (text || "").toLowerCase().split(/[^a-zæøå]+/);
+    if (words.some(w => SKIP.has(w))) return "skip";
+    return words.some(w => GO.has(w)) ? "go" : null;
+  }
 
   function buildSteps(exercises) {
     const steps = [];
@@ -39,7 +45,7 @@
     return steps;
   }
 
-  const api = { PROGRAMS, programForDay, isCommand, buildSteps };
+  const api = { PROGRAMS, programForDay, command, buildSteps };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else globalThis.Logic = api;
 })();
