@@ -60,7 +60,7 @@
     border-radius:999px;padding:15px;font:inherit;font-size:16px;cursor:pointer}
 
   /* during training: black screen, only the timer (and Number wall numbers) */
-  body.running{background:#000}
+  body.running, html:has(body.running){background:#000}
   body.running h1, body.running .sub, body.running footer,
   body.running #step, body.running #exName, body.running #round, body.running #status{display:none}
   body.running .clock{font-size:110px;color:var(--sage);margin:0 0 30px}
@@ -534,6 +534,15 @@
   }
 
   // ---------- session ----------
+  // Training screen: full screen hides the phone's status/navigation bars; theme-color is the fallback.
+  function darkBars(on){
+    document.querySelector("meta[name=theme-color]").content = on ? "#000000" : "#FFFFFF";
+    try{
+      if (on && !document.fullscreenElement && document.documentElement.requestFullscreen)
+        document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+      if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    }catch(e){}
+  }
   let wake = null;
   async function lockScreen(){ try{ if (navigator.wakeLock) wake = await navigator.wakeLock.request("screen"); if (!sid) wake.release(); }catch(e){} }
   document.addEventListener("visibilitychange", () => { if (sid && document.visibilityState === "visible") lockScreen(); });
@@ -547,6 +556,7 @@
     lockScreen();
     headsetOn();
     document.body.classList.add("running");
+    darkBars(true);
     const exs = Logic.PROGRAMS[key];
     const steps = Logic.buildSteps(exs);
     let n = 0, heard;
@@ -590,6 +600,7 @@
     sid = 0; testing = false; // a voice test cut off by Stop never resolves
     headsetOff();
     document.body.classList.remove("running");
+    darkBars(false);
     timers.forEach(clearTimeout); timers = [];
     pending.forEach(f => f()); pending.clear();
     if (window.speechSynthesis) speechSynthesis.cancel();
