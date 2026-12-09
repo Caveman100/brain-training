@@ -176,7 +176,7 @@
 </div>
 <div id="tapStart">Tap to start</div>
 <footer>Keep the screen on during training – sound and listening stop if the phone locks.<br>
-  Say “skip” to jump to the next exercise. Headset button: start/continue, or skip while an exercise runs. Tap the screen for buttons.</footer>
+  Say “skip” to jump to the next exercise. Double-press the headset button to start/continue, or to skip while an exercise runs. Tap the screen for buttons.</footer>
 
 <div class="veil" id="veil"></div>
 <div class="sheet" id="sheet" role="dialog" aria-label="Number wall settings">
@@ -489,15 +489,25 @@
     if (!silence){ silence = new Audio(silentWav(10)); silence.loop = true; } // Chrome wants >= 5 s media
     silence.play().catch(() => {});
     try{ navigator.mediaSession.metadata = new MediaMetadata({ title: "Brain Training" }); }catch(e){}
-    const press = c => () => {
-      if (headset) headset(c);
-      if (silence.paused) silence.play().catch(() => {}); // keep the session alive after a "pause" press
-      navigator.mediaSession.playbackState = "playing";
-    };
-    for (const a of ["play", "pause"]) try{ navigator.mediaSession.setActionHandler(a, press("go")); }catch(e){}
-    for (const a of ["nexttrack", "seekforward"]) try{ navigator.mediaSession.setActionHandler(a, press("skip")); }catch(e){}
+    // every button does the same: start/continue while waiting, skip while an exercise runs
+    for (const a of ["play", "pause", "nexttrack", "previoustrack", "seekforward", "seekbackward", "stop"])
+      try{ navigator.mediaSession.setActionHandler(a, () => headPress(a)); }catch(e){}
     navigator.mediaSession.playbackState = "playing";
   }
+  let lastPress = 0;
+  function headPress(name){
+    if (!sid) return;
+    $("mic").textContent = "Button: " + name; // shown so a headset that misbehaves can be reported
+    if (silence && silence.paused) silence.play().catch(() => {}); // keep the session alive after a "pause" press
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+    if (Date.now() - lastPress < 400) return; // one press may arrive both as a key and as a Media Session action
+    lastPress = Date.now();
+    if (headset) headset(inTimer ? "skip" : "go");
+  }
+  // Android may give a single press to the open page as a key instead of a Media Session action
+  document.addEventListener("keydown", e => {
+    if (/^(Media|Headset)/.test(e.key)){ e.preventDefault(); headPress(e.key); }
+  });
   function headsetOff(){
     headset = null; inTimer = false; // a round cut off by Stop never resets it itself
     if (silence) silence.pause();
@@ -509,7 +519,7 @@
     let stopped = false, rec = null;
     const stop = () => { stopped = true; if (rec){ rec.onend = null; try{ rec.abort(); }catch(e){} } };
     // an open mic puts Bluetooth headsets in call mode, where the button doesn't reach the page
-    if (!$("voiceCmd").checked){ $("mic").textContent = ""; setStatus("Press the headset button"); return stop; }
+    if (!$("voiceCmd").checked){ $("mic").textContent = ""; setStatus("Double-press the headset button"); return stop; }
     const R = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!R){ $("mic").textContent = "Mic: speech recognition not available here"; }
     if (!R || micDenied){ setStatus("Tap to continue"); return stop; }

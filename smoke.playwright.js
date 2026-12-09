@@ -64,19 +64,21 @@ async (shared) => {
   const after = await page.evaluate(() => ({ n: window.__spoken.length, home: !document.getElementById("home").hidden }));
   check("stop", after.home && after.n === before, after);
 
-  // 4. Headset: mic hears nothing useful ("hmm"); button press = continue, next track = skip
+  // 4. Headset: mic hears nothing useful ("hmm"); any button = continue while waiting
   const headset = async (button, expectFn) => {
     await page.evaluate(() => { window.__spoken = []; window.__answers = ["hmm"]; });
     await page.getByRole("button", { name: "Start" }).click();
     await page.waitForFunction(() => window.__spoken.includes("Say ready"));
     await page.waitForTimeout(600); // fake mic has answered "hmm" by now
-    await page.evaluate(b => window.__ms[b](), button);
+    if (button) await page.evaluate(b => window.__ms[b](), button);
+    else await page.keyboard.press("MediaPlayPause");
     const ok = await page.waitForFunction(expectFn, null, { timeout: 5000 }).then(() => true, () => false);
     await page.evaluate(() => document.getElementById("stopBtn").click());
     return ok;
   };
   check("headset press starts the round", await headset("pause", () => !document.getElementById("stage").hidden), "stage never shown");
-  check("headset next track skips", await headset("nexttrack", () => window.__spoken.includes("80s dance move with a ball")), "no skip");
+  check("headset double press (next track) also starts the round", await headset("nexttrack", () => !document.getElementById("stage").hidden), "stage never shown");
+  check("headset media key starts the round", await headset(null, () => !document.getElementById("stage").hidden), "stage never shown");
 
   // 4a. One-button headset: play/pause while Number wall runs skips to the next exercise
   await page.evaluate(() => { window.__spoken = []; window.__answers = ["ready"]; });
