@@ -35,7 +35,7 @@ Anything that forces the user to look at or fiddle with the phone mid-session.
 | # | A (Mon/Wed/Fri) | Timer | B (Tue/Thu/Sat) | Timer |
 |---|---|---|---|---|
 | 1 | Throw ball on wall | 3 × 1 min | Number wall | 3 × 1 min |
-| 2 | Bead bang | – | 80s dance move with a ball | – |
+| 2 | Headbang | – | 80s dance move with a ball | – |
 | 3 | Follow finger back and forth | – | Eye jumps sideways | – |
 | 4 | Follow finger in stretched arm | – | Eye jumps, focus shift | – |
 | 5 | Plank | 1 min | Look at a point while moving head sideways | 3 × 1 min |

@@ -3,7 +3,7 @@
   const PROGRAMS = {
     A: [
       { name: "Throw ball on wall", rounds: 3, seconds: 60 },
-      { name: "Bead bang", rounds: 0, seconds: 0 },
+      { name: "Headbang", rounds: 0, seconds: 0 },
       { name: "Follow finger back and forth", rounds: 0, seconds: 0 },
       { name: "Follow finger in stretched arm", rounds: 0, seconds: 0 },
       { name: "Plank", rounds: 1, seconds: 60 },
