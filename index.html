@@ -61,6 +61,7 @@
 
   /* during training: black screen, only the timer (and Number wall numbers) */
   body.running, html:has(body.running){background:#000}
+  body.booting #home{display:none}
   body.running h1, body.running .sub, body.running footer,
   body.running #step, body.running #exName, body.running #round, body.running #status{display:none}
   body.running .clock{font-size:110px;color:var(--sage);margin:0 0 30px}
@@ -115,6 +116,13 @@
 </style>
 </head>
 <body>
+<script>
+  // Installed app on a training day: paint black from the first frame (auto-start follows; undone if it fails)
+  if (matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches && new Date().getDay() !== 0){
+    document.body.className = "running booting";
+    document.querySelector("meta[name=theme-color]").content = "#000000";
+  }
+</script>
 <div class="wrap">
   <h1>Brain Training</h1>
   <p class="sub" id="sub"></p>
@@ -557,6 +565,7 @@
     lockScreen();
     headsetOn();
     document.body.classList.add("running");
+    document.body.classList.remove("booting");
     darkBars(true);
     const exs = Logic.PROGRAMS[key];
     const steps = Logic.buildSteps(exs);
@@ -616,13 +625,23 @@
   $("go").addEventListener("click", () => { if (prog) startSession(prog); });
   // Installed app: start today's program on open. Android allows sound without a tap for home-screen apps;
   // if it is refused anyway, fall back to "tap anywhere to start".
+  function unboot(){ // auto-start did not happen: show the normal start screen
+    if (!document.body.classList.contains("booting")) return;
+    document.body.classList.remove("booting", "running");
+    document.querySelector("meta[name=theme-color]").content = "#FFFFFF";
+  }
   async function autoStart(){
+    await tryAutoStart();
+    if (!sid) unboot();
+  }
+  async function tryAutoStart(){
     const installed = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
     if (!installed || !prog || prog !== Logic.programForDay(today)) return;
     const ctx = ensureCtx();
     if (ctx) await Promise.race([ctx.resume(), wait(500)]);
     if (!ctx || ctx.state !== "running") return;
     speechBlocked = false;
+    await wait(500); // a moment of quiet black screen before the first sound
     await say("Program " + prog);
     if (!speechBlocked && !sid) startSession(prog);
   }

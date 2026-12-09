@@ -102,9 +102,22 @@ async (shared) => {
     Object.defineProperty(AudioContext.prototype, "state", { get: () => "running" });
   });
   await app.goto(url);
-  const auto = await app.waitForFunction(() => document.body.classList.contains("running"), null, { timeout: 5000 }).then(() => true, () => false);
+  const auto = await app.waitForFunction(() => !document.getElementById("session").hidden, null, { timeout: 5000 }).then(() => true, () => false);
   const said = await app.evaluate(() => window.__spoken.slice(0, 2));
   check("installed app auto-starts", auto && /^Program [AB]$/.test(said[0]), { auto, said });
   await app.close();
+
+  // 7. Installed app: black from the first frame; if sound is refused, fall back to the white start screen
+  const app2 = await shared.context().newPage();
+  await app2.addInitScript(() => {
+    const mm = window.matchMedia.bind(window);
+    window.matchMedia = q => q.includes("standalone") ? { matches: true, media: q, addEventListener(){}, removeEventListener(){} } : mm(q);
+    document.addEventListener("DOMContentLoaded", () => { window.__firstPaintBlack = document.body.classList.contains("running") || new Date().getDay() === 0; });
+  });
+  await app2.goto(url);
+  const fb = await app2.waitForFunction(() => !document.body.classList.contains("running") && !document.getElementById("home").hidden, null, { timeout: 5000 }).then(() => true, () => false);
+  check("black on first frame", await app2.evaluate(() => window.__firstPaintBlack), "white first");
+  check("refused sound falls back to start screen", fb, "stuck black");
+  await app2.close();
   return { ok: failures.length === 0, failures };
 }
