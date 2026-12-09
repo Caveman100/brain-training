@@ -129,17 +129,24 @@ async (shared) => {
   check("installed app auto-starts", auto && /^Program [AB]$/.test(said[0]), { auto, said });
   await app.close();
 
-  // 7. Installed app: black from the first frame; if sound is refused, fall back to the white start screen
+  // 7. Phone/installed app: black from the first frame; if sound needs a tap, "Tap to start" on black, tap starts
   const app2 = await shared.context().newPage();
   await app2.addInitScript(() => {
     const mm = window.matchMedia.bind(window);
     window.matchMedia = q => q.includes("standalone") ? { matches: true, media: q, addEventListener(){}, removeEventListener(){} } : mm(q);
     document.addEventListener("DOMContentLoaded", () => { window.__firstPaintBlack = document.body.classList.contains("running") || new Date().getDay() === 0; });
+    speechSynthesis.speak = u => { setTimeout(() => u.onend && u.onend(), 10); };
+    window.webkitSpeechRecognition = class { start(){} abort(){} };
   });
   await app2.goto(url);
-  const fb = await app2.waitForFunction(() => !document.body.classList.contains("running") && !document.getElementById("home").hidden, null, { timeout: 5000 }).then(() => true, () => false);
   check("black on first frame", await app2.evaluate(() => window.__firstPaintBlack), "white first");
-  check("refused sound falls back to start screen", fb, "stuck black");
+  if (new Date().getDay() !== 0) {
+    const tw = await app2.waitForFunction(() => document.body.classList.contains("tapwait") && getComputedStyle(document.getElementById("tapStart")).display === "flex"
+      && getComputedStyle(document.body).backgroundColor === "rgb(0, 0, 0)", null, { timeout: 5000 }).then(() => true, () => false);
+    check("refused sound shows Tap to start on black", tw, "no tap prompt");
+    await app2.mouse.click(195, 300);
+    check("tap starts training", await app2.waitForFunction(() => !document.getElementById("session").hidden, null, { timeout: 3000 }).then(() => true, () => false), "not started");
+  }
   await app2.close();
   return { ok: failures.length === 0, failures };
 }

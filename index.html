@@ -44,7 +44,8 @@
   .controls{display:grid;gap:10px}
   .controls .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .controls .settings-btn{margin:0}
-  body.running .controls{opacity:0;pointer-events:none;transition:opacity .3s}
+  body.running .controls{opacity:0;pointer-events:none;transition:opacity .3s;
+    position:fixed;left:22px;right:22px;bottom:48px;max-width:416px;margin:0 auto} /* fixed: Number wall must not move them */
   body.running .controls.show{opacity:1;pointer-events:auto}
   body.running .controls .settings-btn{background:transparent;border-color:#2A2F2C;color:#8A918D}
   body.running .controls .go{background:#1E2621;color:var(--sage)}
@@ -77,6 +78,8 @@
   /* during training: black screen, only the timer (and Number wall numbers) */
   body.running, html:has(body.running){background:#000}
   body.booting #home{display:none}
+  #tapStart{display:none}
+  body.tapwait #tapStart{display:flex;position:fixed;inset:0;align-items:center;justify-content:center;color:#5C625F;font-size:18px;letter-spacing:.5px}
   body.running h1, body.running .sub, body.running footer,
   body.running #step, body.running #exName, body.running #round, body.running #status{display:none}
   body.running .clock{font-size:110px;color:var(--sage);margin:0 0 30px}
@@ -132,8 +135,9 @@
 </head>
 <body>
 <script>
-  // Installed app on a training day: paint black from the first frame (auto-start follows; undone if it fails)
-  if (matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches && new Date().getDay() !== 0){
+  // Phone (installed app or any mobile browser, e.g. opened from Facebook) on a training day:
+  // paint black from the first frame. Auto-start follows; if the browser wants a tap first, "Tap to start" shows.
+  if (matchMedia("(display-mode: standalone), (display-mode: fullscreen), (pointer: coarse)").matches && new Date().getDay() !== 0){
     document.body.className = "running booting";
     document.querySelector("meta[name=theme-color]").content = "#000000";
   }
@@ -164,6 +168,7 @@
     </div>
   </div>
 </div>
+<div id="tapStart">Tap to start</div>
 <footer>Keep the screen on during training – sound and listening stop if the phone locks.<br>
   Say “skip” to jump to the next exercise. Headset button = continue, double press = skip. Tap the screen for buttons.</footer>
 
@@ -663,20 +668,20 @@
   }
 
   $("go").addEventListener("click", () => { if (prog) startSession(prog); });
-  // Installed app: start today's program on open. Android allows sound without a tap for home-screen apps;
-  // if it is refused anyway, fall back to the start screen.
-  function unboot(){ // auto-start did not happen: show the normal start screen
-    if (!document.body.classList.contains("booting")) return;
-    document.body.classList.remove("booting", "running");
-    document.querySelector("meta[name=theme-color]").content = "#FFFFFF";
-  }
+  // Black start (see top of body): start today's program on open. Installed apps may play sound without a tap;
+  // ordinary browsers usually refuse, then the black screen says "Tap to start" and the tap starts training.
   async function autoStart(){
+    if (!document.body.classList.contains("booting")) return;
     await tryAutoStart();
-    if (!sid) unboot();
+    if (!sid) document.body.classList.add("tapwait");
   }
+  document.addEventListener("click", () => {
+    if (!document.body.classList.contains("tapwait")) return;
+    document.body.classList.remove("tapwait");
+    startSession(prog);
+  });
   async function tryAutoStart(){
-    const installed = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
-    if (!installed || !prog || prog !== Logic.programForDay(today)) return;
+    if (!prog || prog !== Logic.programForDay(today)) return;
     const ctx = ensureCtx();
     if (ctx) await Promise.race([ctx.resume(), wait(500)]);
     if (!ctx || ctx.state !== "running") return;
