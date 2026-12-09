@@ -383,7 +383,7 @@
   // ---------- voice ----------
   let sid = 0, sessions = 0; // sid = running session id, 0 = none. Old awaits compare their id and bail out.
   const pending = new Set(); // resolvers of in-flight say/wait, flushed on stop
-  let micDenied = false;
+  let micDenied = false, speechBlocked = false;
   const setStatus = t => $("status").textContent = t;
 
   function pickVoice(){
@@ -401,7 +401,8 @@
       const u = new SpeechSynthesisUtterance(text);
       const v = pickVoice(); if (v) u.voice = v;
       u.lang = v ? v.lang : "en-GB"; u.rate = 0.95;
-      u.onend = fin; u.onerror = fin;
+      u.onend = fin;
+      u.onerror = e => { if (e && e.error === "not-allowed") speechBlocked = true; fin(); };
       window._utter = u; // keep a reference: Android Chrome may GC it and never fire onend
       later(fin, Math.max(6000, text.length * 150)); // safety: some Android builds never fire onend
       speechSynthesis.speak(u);
@@ -613,6 +614,21 @@
   }
 
   $("go").addEventListener("click", () => { if (prog) startSession(prog); });
+  // Installed app: start today's program on open. Android allows sound without a tap for home-screen apps;
+  // if it is refused anyway, fall back to "tap anywhere to start".
+  async function autoStart(){
+    const installed = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
+    if (!installed || !prog || prog !== Logic.programForDay(today)) return;
+    const ctx = ensureCtx();
+    if (ctx) await Promise.race([ctx.resume(), wait(500)]);
+    if (!ctx || ctx.state !== "running") return;
+    speechBlocked = false;
+    await say("Program " + prog);
+    if (!speechBlocked && !sid) startSession(prog);
+  }
+  // Full screen needs a tap: take the first one during training.
+  document.addEventListener("pointerdown", () => { if (sid && !document.fullscreenElement) darkBars(true); });
+
   // Opening the app is enough: tap anywhere on the start screen (browsers need one tap before sound and mic).
   document.addEventListener("click", e => {
     if (sid || !prog || $("home").hidden || e.target.closest("button, .sheet, .veil, input, label")) return;
@@ -621,6 +637,7 @@
   $("stopBtn").addEventListener("click", () => stopSession());
 
   renderHome();
+  autoStart();
   renderCount();
   renderVoices();
   renderSettings();

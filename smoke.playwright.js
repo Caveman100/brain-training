@@ -88,5 +88,23 @@ async (shared) => {
 
   check("no page errors", errors.length === 0, errors);
   await page.close();
+
+  // 6. Installed app (standalone) starts today's program on open, without a tap.
+  //    Browser tab must NOT auto-start: covered by runs 1-5 above (they start from the home screen).
+  const app = await shared.context().newPage();
+  await app.addInitScript(() => {
+    const mm = window.matchMedia.bind(window);
+    window.matchMedia = q => q.includes("standalone") ? { matches: true, media: q, addEventListener(){}, removeEventListener(){} } : mm(q);
+    window.__spoken = [];
+    speechSynthesis.speak = u => { window.__spoken.push(u.text); setTimeout(() => u.onend && u.onend(), 10); };
+    window.webkitSpeechRecognition = class { start(){} abort(){} };
+    // installed apps may play sound without a tap: pretend audio is allowed
+    Object.defineProperty(AudioContext.prototype, "state", { get: () => "running" });
+  });
+  await app.goto(url);
+  const auto = await app.waitForFunction(() => document.body.classList.contains("running"), null, { timeout: 5000 }).then(() => true, () => false);
+  const said = await app.evaluate(() => window.__spoken.slice(0, 2));
+  check("installed app auto-starts", auto && /^Program [AB]$/.test(said[0]), { auto, said });
+  await app.close();
   return { ok: failures.length === 0, failures };
 }
