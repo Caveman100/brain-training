@@ -151,6 +151,10 @@
   <div id="home">
     <div class="seg" id="progs"><button data-p="A">Program A</button><button data-p="B">Program B</button></div>
     <ul class="list" id="list"></ul>
+    <div class="row switch">
+      Voice commands (off: headset button only)
+      <label class="tog"><input type="checkbox" id="voiceCmd" checked><i></i></label>
+    </div>
     <button class="go" id="go">Start</button>
     <button class="settings-btn" id="openSet">Number wall settings</button>
     <button class="settings-btn" id="resetEx">Reset exercises to default</button>
@@ -172,7 +176,7 @@
 </div>
 <div id="tapStart">Tap to start</div>
 <footer>Keep the screen on during training – sound and listening stop if the phone locks.<br>
-  Say “skip” to jump to the next exercise. Headset button = continue, double press = skip. Tap the screen for buttons.</footer>
+  Say “skip” to jump to the next exercise. Headset button: start/continue, or skip while an exercise runs. Tap the screen for buttons.</footer>
 
 <div class="veil" id="veil"></div>
 <div class="sheet" id="sheet" role="dialog" aria-label="Number wall settings">
@@ -296,6 +300,8 @@
   ["gap","pause"].forEach(f => $(f).addEventListener("input", () => { store.set(P+f+(f==="pause"?"35":""), $(f).value); renderSettings(); }));
   $("show").addEventListener("change", () => { store.set(P+"show", $("show").checked ? "1":"0"); renderSettings(); });
   $("mix").addEventListener("change", () => store.set(P+"mix", $("mix").checked ? "1":"0"));
+  const vc = store.get(P+"voiceCmd"); if (vc !== null) $("voiceCmd").checked = vc === "1";
+  $("voiceCmd").addEventListener("change", () => store.set(P+"voiceCmd", $("voiceCmd").checked ? "1":"0"));
 
   const rawData = {};
   function renderVoices(){
@@ -493,7 +499,7 @@
     navigator.mediaSession.playbackState = "playing";
   }
   function headsetOff(){
-    headset = null;
+    headset = null; inTimer = false; // a round cut off by Stop never resets it itself
     if (silence) silence.pause();
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "none";
   }
@@ -502,6 +508,8 @@
   function listenFor(onCmd){
     let stopped = false, rec = null;
     const stop = () => { stopped = true; if (rec){ rec.onend = null; try{ rec.abort(); }catch(e){} } };
+    // an open mic puts Bluetooth headsets in call mode, where the button doesn't reach the page
+    if (!$("voiceCmd").checked){ $("mic").textContent = ""; setStatus("Press the headset button"); return stop; }
     const R = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!R){ $("mic").textContent = "Mic: speech recognition not available here"; }
     if (!R || micDenied){ setStatus("Tap to continue"); return stop; }
@@ -561,9 +569,10 @@
       timers.push(iv);
       const fin = heard => { clearInterval(iv); pending.delete(fin); headset = null; inTimer = false; stopListening(); res(heard); };
       pending.add(fin);
-      // only "skip" counts here; "continue" or a tap must not end a running round
+      // voice: only "skip" counts here, so a misheard "continue" can't end a round
       const onCmd = c => { if (c === "skip"){ ensureCtx(); ding(); fin("skip"); } };
-      headset = onCmd; inTimer = true;
+      headset = () => onCmd("skip"); inTimer = true; // one-button headsets only send play/pause: any press skips
+
       const stopListening = listenFor(onCmd);
       setStatus("Go");  // listenFor may have written "Tap to continue": taps don't apply to a running round
     });
@@ -576,15 +585,27 @@
     const end = Date.now() + sec*1000;
     const iv = setInterval(() => $("left").textContent = fmtClock((end - Date.now())/1000), 200);
     timers.push(iv);
-    while (my === sid && Date.now() < end){
-      await playSeq(makeSeq(), +$("gap").value);
+    let skipped = false, kick;
+    const skipP = new Promise(r => kick = r);
+    headset = () => { // headset press / Next button: skip the exercise
+      if (skipped) return; skipped = true; ensureCtx(); ding();
+      active.forEach(s => { try{ s.onended = null; s.stop(); }catch(e){} }); active = [];
+      kick();
+    };
+    inTimer = true;
+    while (my === sid && !skipped && Date.now() < end){
+      await Promise.race([playSeq(makeSeq(), +$("gap").value), skipP]);
       if (my !== sid) return;
-      await wait(Math.min(+$("pause").value * 1000, end - Date.now()));
+      if (skipped) break;
+      await Promise.race([wait(Math.min(+$("pause").value * 1000, end - Date.now())), skipP]);
       light(0);
     }
-    clearInterval(iv);
+    headset = null; inTimer = false;
+    if (my !== sid) return;
+    clearInterval(iv); light(0);
     $("left").textContent = "0:00";
     $("stage").hidden = true;
+    return skipped ? "skip" : undefined;
   }
 
   // ---------- session ----------

@@ -78,6 +78,21 @@ async (shared) => {
   check("headset press starts the round", await headset("pause", () => !document.getElementById("stage").hidden), "stage never shown");
   check("headset next track skips", await headset("nexttrack", () => window.__spoken.includes("80s dance move with a ball")), "no skip");
 
+  // 4a. One-button headset: play/pause while Number wall runs skips to the next exercise
+  await page.evaluate(() => { window.__spoken = []; window.__answers = ["ready"]; });
+  await page.getByRole("button", { name: "Start" }).click();
+  await page.waitForFunction(() => !document.getElementById("stage").hidden, null, { timeout: 10000 });
+  await page.evaluate(() => window.__ms.play());
+  check("headset press during Number wall skips", await page.waitForFunction(() => window.__spoken.includes("80s dance move with a ball") && !window.__spoken.includes("Stop"), null, { timeout: 3000 }).then(() => true, () => false), "no skip");
+  await page.evaluate(() => document.getElementById("stopBtn").click());
+
+  // 4b. Voice commands off: the mic is never opened, the headset button still starts the round
+  await page.evaluate(() => { window.__recStarts = 0; const S = window.SpeechRecognition.prototype.start; window.SpeechRecognition.prototype.start = function(){ window.__recStarts++; return S.call(this); }; });
+  await page.locator("#voiceCmd").evaluate(el => el.click());
+  check("voice off: headset starts the round", await headset("play", () => !document.getElementById("stage").hidden), "stage never shown");
+  check("voice off: mic never opened", await page.evaluate(() => window.__recStarts === 0), "opened");
+  await page.locator("#voiceCmd").evaluate(el => el.click());
+
   // 5. Training controls: tapping the black screen shows Continue/Skip/Settings/Stop
   await page.waitForSelector("#home:not([hidden])");
   await page.locator("h1").click();
@@ -95,13 +110,13 @@ async (shared) => {
   await page.getByRole("button", { name: "Settings" }).click();
   check("Settings button stops and shows start screen", await page.evaluate(() => !document.body.classList.contains("running") && !document.getElementById("home").hidden), "not home");
 
-  // 5a. Next during a running timer = skip to the next exercise (program A: Throw ball on wall, 1 s rounds)
+  // 5a. Headset press (same path as the Next button) during a running timer = skip to the next exercise (program A: Throw ball on wall, 1 s rounds)
   await page.getByRole("button", { name: "Program A" }).click();
   await page.evaluate(() => { window.__spoken = []; window.__answers = ["ready", "hmm"]; }); // "hmm" = mic hears nothing during the timer
   await page.getByRole("button", { name: "Start" }).click();
   await page.waitForFunction(() => document.getElementById("left").textContent === "0:01" && window.__spoken.includes("Say ready"));
-  await page.evaluate(() => document.getElementById("ctlNext").click());
-  check("Next during timer skips the exercise", await page.waitForFunction(() => window.__spoken.includes("Headbang") && !window.__spoken.includes("Stop"), null, { timeout: 3000 }).then(() => true, () => false), "no skip");
+  await page.evaluate(() => window.__ms.pause()); // one-button headset press
+  check("headset press during timer skips the exercise", await page.waitForFunction(() => window.__spoken.includes("Headbang") && !window.__spoken.includes("Stop"), null, { timeout: 3000 }).then(() => true, () => false), "no skip");
   await page.evaluate(() => document.getElementById("stopBtn").click());
   await page.getByRole("button", { name: "Program B" }).click();
 
