@@ -13,6 +13,8 @@ async (shared) => {
       OscillatorNode.prototype.start = function (...a) { if (this.frequency.value === 784) window.__dings++; return start.apply(this, a); };
       return true;
     })();
+    window.__ms = {}; // captured Media Session handlers = headset buttons
+    if (navigator.mediaSession) navigator.mediaSession.setActionHandler = (a, h) => { window.__ms[a] = h; };
     speechSynthesis.speak = u => { window.__spoken.push(u.text); setTimeout(() => u.onend && u.onend(), 10); };
     window.webkitSpeechRecognition = window.SpeechRecognition = class {
       start() {
@@ -44,13 +46,14 @@ async (shared) => {
     "Burpees", "All done. Well done."]), full.spoken);
   check("one ding per command (12 waits)", full.dings === 12, full.dings);
 
-  // 2. Skip at "ready" of Number wall, and skip after round 1 of the head exercise
+  // 2. Skip at "ready" of Number wall, and skip DURING round 1 of the head exercise.
+  //    The fake mic answers every listen, timers included ("continue" during a timer must be ignored: see run 1).
   const skip = await run(["skip", "continue", "continue", "continue", "ready", "skip"]);
   check("skip run order", JSON.stringify(skip.spoken) === JSON.stringify([
     "Number wall", "Say ready",
     "80s dance move with a ball", "Eye jumps sideways", "Eye jumps, focus shift",
-    "Look at a point while moving head sideways", "Say ready", "Stop",
-    "Burpees", "All done. Well done."]), skip.spoken);
+    "Look at a point while moving head sideways", "Say ready",
+    "Burpees", "All done. Well done."]), skip.spoken); // skip during round 1: no "Stop"
 
   // 3. Stop mid number wall: nothing more is spoken (click via DOM: the button moves while numbers show)
   await page.evaluate(() => { window.__spoken = []; window.__answers = []; });
@@ -60,6 +63,28 @@ async (shared) => {
   await page.waitForTimeout(3000);
   const after = await page.evaluate(() => ({ n: window.__spoken.length, home: !document.getElementById("home").hidden }));
   check("stop", after.home && after.n === before, after);
+
+  // 4. Headset: mic hears nothing useful ("hmm"); button press = continue, next track = skip
+  const headset = async (button, expectFn) => {
+    await page.evaluate(() => { window.__spoken = []; window.__answers = ["hmm"]; });
+    await page.getByRole("button", { name: "Start" }).click();
+    await page.waitForFunction(() => window.__spoken.includes("Say ready"));
+    await page.waitForTimeout(600); // fake mic has answered "hmm" by now
+    await page.evaluate(b => window.__ms[b](), button);
+    const ok = await page.waitForFunction(expectFn, null, { timeout: 5000 }).then(() => true, () => false);
+    await page.evaluate(() => document.getElementById("stopBtn").click());
+    return ok;
+  };
+  check("headset press starts the round", await headset("pause", () => !document.getElementById("stage").hidden), "stage never shown");
+  check("headset next track skips", await headset("nexttrack", () => window.__spoken.includes("80s dance move with a ball")), "no skip");
+
+  // 5. Tap anywhere on the start screen starts today's program; screen goes black
+  await page.waitForSelector("#home:not([hidden])");
+  await page.locator("h1").click();
+  const running = await page.waitForFunction(() => document.body.classList.contains("running") && getComputedStyle(document.body).backgroundColor === "rgb(0, 0, 0)", null, { timeout: 3000 }).then(() => true, () => false);
+  check("tap anywhere starts, black screen", running, "not running");
+  await page.evaluate(() => document.getElementById("stopBtn").click());
+  check("back to white after stop", await page.evaluate(() => !document.body.classList.contains("running")), "still running");
 
   check("no page errors", errors.length === 0, errors);
   await page.close();

@@ -59,6 +59,15 @@
   .settings-btn{width:100%;margin-top:12px;border:1px solid var(--line);background:#fff;color:var(--ink);
     border-radius:999px;padding:15px;font:inherit;font-size:16px;cursor:pointer}
 
+  /* during training: black screen, only the timer (and Number wall numbers) */
+  body.running{background:#000}
+  body.running h1, body.running .sub, body.running footer,
+  body.running #step, body.running #exName, body.running #round, body.running #status{display:none}
+  body.running .clock{font-size:110px;color:var(--sage);margin:0 0 30px}
+  body.running .num{background:#141916;color:var(--sage)}
+  body.running .num.on{background:#1E2621}
+  body.running .go.stop{background:transparent;border:1px solid #2A2F2C;color:#5C625F}
+  body.running #mic{color:#3A403C}
   footer{background:var(--sage);color:#fff;font-size:13px;line-height:1.55;text-align:center;padding:22px 24px 26px;font-weight:300}
 
   /* settings sheet (from Talvæg) */
@@ -124,11 +133,12 @@
     <div class="clock" id="left"></div>
     <div id="stage" hidden><div class="nums"></div></div>
     <div class="status" id="status"></div>
+    <div class="step" id="mic"></div>
     <button class="go stop" id="stopBtn">Stop</button>
   </div>
 </div>
 <footer>Keep the screen on during training – sound and listening stop if the phone locks.<br>
-  Say “skip” to jump to the next exercise. Tap anywhere if the app does not hear you.</footer>
+  Say “skip” to jump to the next exercise. Headset button = continue, double press = skip.</footer>
 
 <div class="veil" id="veil"></div>
 <div class="sheet" id="sheet" role="dialog" aria-label="Number wall settings">
@@ -194,7 +204,7 @@
   const today = new Date();
   let prog = Logic.programForDay(today);
   function renderHome(){
-    $("sub").textContent = DAYS[today.getDay()] + " · " + (Logic.programForDay(today) ? "Program " + Logic.programForDay(today) : "Rest day");
+    $("sub").textContent = DAYS[today.getDay()] + " · " + (Logic.programForDay(today) ? "Program " + Logic.programForDay(today) : "Rest day") + (prog ? " · tap anywhere to start" : "");
     document.querySelectorAll("#progs button").forEach(b => b.classList.toggle("sel", b.dataset.p === prog));
     const ul = $("list"); ul.innerHTML = "";
     (prog ? Logic.PROGRAMS[prog] : []).forEach((ex, i) => {
@@ -398,42 +408,89 @@
     });
   }
 
+  // ---------- headset button (Media Session) ----------
+  // Android only sends headset buttons to a page that is playing an <audio>, so a silent loop plays during a session.
+  let headset = null; // current receiver: c => void, c = "go" | "skip"
+  let silence = null;
+  function silentWav(sec){
+    const rate = 8000, n = rate * sec, b = new ArrayBuffer(44 + n), v = new DataView(b);
+    const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVE"); w(12, "fmt ");
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+    w(36, "data"); v.setUint32(40, n, true); new Uint8Array(b, 44).fill(128); // 8-bit PCM: 128 = silence
+    return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+  }
+  function headsetOn(){
+    if (!("mediaSession" in navigator)) return;
+    if (!silence){ silence = new Audio(silentWav(10)); silence.loop = true; } // Chrome wants >= 5 s media
+    silence.play().catch(() => {});
+    try{ navigator.mediaSession.metadata = new MediaMetadata({ title: "Brain Training" }); }catch(e){}
+    const press = c => () => {
+      if (headset) headset(c);
+      if (silence.paused) silence.play().catch(() => {}); // keep the session alive after a "pause" press
+      navigator.mediaSession.playbackState = "playing";
+    };
+    for (const a of ["play", "pause"]) try{ navigator.mediaSession.setActionHandler(a, press("go")); }catch(e){}
+    for (const a of ["nexttrack", "seekforward"]) try{ navigator.mediaSession.setActionHandler(a, press("skip")); }catch(e){}
+    navigator.mediaSession.playbackState = "playing";
+  }
+  function headsetOff(){
+    headset = null;
+    if (silence) silence.pause();
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "none";
+  }
+
+  // Listen until stopped; calls onCmd("go" | "skip") for each recognised command. Returns stop().
+  function listenFor(onCmd){
+    let stopped = false, rec = null;
+    const stop = () => { stopped = true; if (rec){ rec.onend = null; try{ rec.abort(); }catch(e){} } };
+    const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!R){ $("mic").textContent = "Mic: speech recognition not available here"; }
+    if (!R || micDenied){ setStatus("Tap to continue"); return stop; }
+    let fails = 0;
+    const listen = () => {
+      if (stopped) return;
+      if (fails > 5){ setStatus("Tap to continue"); return; } // mic keeps failing: stop the beeping
+      rec = new R(); rec.lang = "en-US"; rec.continuous = true; rec.interimResults = true;
+      rec.onstart = () => { $("mic").textContent = "Mic: listening"; };
+      rec.onresult = e => {
+        for (let i = e.resultIndex; i < e.results.length; i++)
+        { const c = Logic.command(e.results[i][0].transcript); if (c) return onCmd(c); }
+        fails = 0;
+      };
+      rec.onerror = e => {
+        if (e.error !== "no-speech" && e.error !== "aborted") $("mic").textContent = "Mic: " + e.error; // shown so problems can be reported
+        if (e.error === "not-allowed" || e.error === "service-not-allowed"){ micDenied = true; setStatus("Tap to continue"); }
+        else if (e.error !== "no-speech") fails++;
+      };
+      rec.onend = () => { if (!stopped && !micDenied) later(listen, [250, 1000, 3000][Math.min(fails, 2)]); }; // Chrome stops after silence: restart, back off on errors
+      try{ rec.start(); }catch(e){ later(listen, 500); }
+    };
+    listen();
+    return stop;
+  }
+
   function waitForCommand(){
     return new Promise(res => {
-      let done = false, rec = null;
+      let done = false, stopListening = () => {};
       const tap = e => { if (!e.target.closest("#stopBtn")) fin("go"); };
       const fin = heard => { // heard: "go" | "skip" | undefined (Stop)
         if (done) return; done = true; pending.delete(fin);
         if (heard){ ensureCtx(); ding(); } // confirm the command was heard (not on Stop)
         document.removeEventListener("pointerdown", tap);
-        if (rec){ rec.onend = null; try{ rec.abort(); }catch(e){} }
+        headset = null;
+        stopListening();
         later(() => res(heard), 400); // let Bluetooth headsets leave mic mode before the next prompt
       };
       pending.add(fin);
       document.addEventListener("pointerdown", tap);
-      const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!R || micDenied){ setStatus("Tap to continue"); return; }
-      let fails = 0;
-      const listen = () => {
-        if (done) return;
-        if (fails > 5){ setStatus("Tap to continue"); return; } // mic keeps failing: stop the beeping
-        rec = new R(); rec.lang = "en-US"; rec.continuous = true; rec.interimResults = true;
-        rec.onresult = e => {
-          for (let i = e.resultIndex; i < e.results.length; i++)
-          { const c = Logic.command(e.results[i][0].transcript); if (c) return fin(c); }
-          fails = 0;
-        };
-        rec.onerror = e => {
-          if (e.error === "not-allowed" || e.error === "service-not-allowed"){ micDenied = true; setStatus("Tap to continue"); }
-          else if (e.error !== "no-speech") fails++;
-        };
-        rec.onend = () => { if (!done && !micDenied) later(listen, [250, 1000, 3000][Math.min(fails, 2)]); }; // Chrome stops after silence: restart, back off on errors
-        try{ rec.start(); }catch(e){ later(listen, 500); }
-      };
-      listen();
+      headset = fin;
+      stopListening = listenFor(fin);
     });
   }
 
+  // Resolves "skip" if the user said skip, otherwise undefined when time is up (or on Stop).
   function runTimer(sec){
     return new Promise(res => {
       const end = Date.now() + sec*1000;
@@ -445,14 +502,18 @@
           if (!beeped && left <= sec/2){ beeped = true; beep(); }
           for (const n of [3,2,1]) if (left <= n && !said.has(n)){ said.add(n); say(String(n)); }
         }
-        if (left <= 0){ clearInterval(iv); pending.delete(fin); res(); }
+        if (left <= 0) fin();
       }, 100);
       timers.push(iv);
-      const fin = () => { clearInterval(iv); res(); };
+      const fin = heard => { clearInterval(iv); pending.delete(fin); headset = null; stopListening(); res(heard); };
       pending.add(fin);
+      // only "skip" counts here; "continue" or a tap must not end a running round
+      const onCmd = c => { if (c === "skip"){ ensureCtx(); ding(); fin("skip"); } };
+      headset = onCmd;
+      const stopListening = listenFor(onCmd);
+      setStatus("Go");  // listenFor may have written "Tap to continue": taps don't apply to a running round
     });
   }
-
   async function runNumberWall(sec, my){
     ensureCtx(); // Android may have suspended audio (call, screen off)
     $("stage").hidden = false; renderCount();
@@ -484,6 +545,8 @@
     micDenied = false; testing = false;
     $("home").hidden = true; $("session").hidden = false; $("stage").hidden = true;
     lockScreen();
+    headsetOn();
+    document.body.classList.add("running");
     const exs = Logic.PROGRAMS[key];
     const steps = Logic.buildSteps(exs);
     let n = 0, heard;
@@ -505,9 +568,10 @@
         const sec = FAST ? 1 : st.ex.seconds;
         $("round").textContent = st.of > 1 ? "Round " + st.round + " of " + st.of : "";
         setStatus("Go");
-        if (st.ex.kind === "numberwall") await runNumberWall(sec, my); else await runTimer(sec);
+        // mic stays off during Number wall so the numbers are not taken for commands
+        heard = st.ex.kind === "numberwall" ? await runNumberWall(sec, my) : await runTimer(sec);
         if (!live()) return;
-        await say("Stop");
+        if (heard !== "skip") await say("Stop");
       } else {
         setStatus(st.say.replace("Say continue", "Say “continue”"));
         heard = await waitForCommand(); // silent: "Stop" or the name already told the user
@@ -524,6 +588,8 @@
 
   function stopSession(msg){
     sid = 0; testing = false; // a voice test cut off by Stop never resolves
+    headsetOff();
+    document.body.classList.remove("running");
     timers.forEach(clearTimeout); timers = [];
     pending.forEach(f => f()); pending.clear();
     if (window.speechSynthesis) speechSynthesis.cancel();
@@ -536,6 +602,11 @@
   }
 
   $("go").addEventListener("click", () => { if (prog) startSession(prog); });
+  // Opening the app is enough: tap anywhere on the start screen (browsers need one tap before sound and mic).
+  document.addEventListener("click", e => {
+    if (sid || !prog || $("home").hidden || e.target.closest("button, .sheet, .veil, input, label")) return;
+    startSession(prog);
+  });
   $("stopBtn").addEventListener("click", () => stopSession());
 
   renderHome();
