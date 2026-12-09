@@ -45,7 +45,24 @@
     return steps;
   }
 
-  const api = { PROGRAMS, programForDay, command, buildSteps };
+  // User edits (from localStorage, so untrusted) laid over the defaults. Same rows, same kind; bad values ignored.
+  function mergePrograms(defaults, saved) {
+    const num = (v, lo, hi) => (typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : null);
+    const out = {};
+    for (const key of Object.keys(defaults)) {
+      const rows = saved && typeof saved === "object" && Array.isArray(saved[key]) ? saved[key] : [];
+      out[key] = defaults[key].map((d, i) => {
+        const s = rows[i] && typeof rows[i] === "object" ? rows[i] : {};
+        const name = typeof s.name === "string" && s.name.trim() ? s.name.trim().slice(0, 60) : d.name;
+        const rounds = num(s.rounds, 0, 10) ?? d.rounds;
+        const seconds = num(s.seconds, 5, 600) ?? (rounds && !d.seconds ? 60 : d.seconds);
+        return { ...d, name, rounds, seconds };
+      });
+    }
+    return out;
+  }
+
+  const api = { PROGRAMS, programForDay, command, buildSteps, mergePrograms };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else globalThis.Logic = api;
 })();

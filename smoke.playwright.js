@@ -78,14 +78,36 @@ async (shared) => {
   check("headset press starts the round", await headset("pause", () => !document.getElementById("stage").hidden), "stage never shown");
   check("headset next track skips", await headset("nexttrack", () => window.__spoken.includes("80s dance move with a ball")), "no skip");
 
-  // 5. Tap anywhere on the start screen starts today's program; screen goes black
+  // 5. Training controls: tapping the black screen shows Continue/Skip/Settings/Stop
   await page.waitForSelector("#home:not([hidden])");
   await page.locator("h1").click();
-  const running = await page.waitForFunction(() => document.body.classList.contains("running") && getComputedStyle(document.body).backgroundColor === "rgb(0, 0, 0)", null, { timeout: 3000 }).then(() => true, () => false);
-  check("tap anywhere starts, black screen", running, "not running");
-  await page.evaluate(() => document.getElementById("stopBtn").click());
-  check("back to white after stop", await page.evaluate(() => !document.body.classList.contains("running")), "still running");
+  check("tap on start screen does not start", await page.evaluate(() => !document.body.classList.contains("running")), "started");
+  await page.evaluate(() => { window.__spoken = []; window.__answers = ["hmm"]; });
+  await page.getByRole("button", { name: "Start" }).click();
+  await page.waitForFunction(() => window.__spoken.includes("Say ready"));
+  check("black screen", await page.evaluate(() => getComputedStyle(document.body).backgroundColor === "rgb(0, 0, 0)"), "not black");
+  check("buttons hidden before tap", await page.evaluate(() => getComputedStyle(document.getElementById("controls")).opacity === "0"), "visible");
+  await page.mouse.click(195, 100);
+  await page.waitForFunction(() => getComputedStyle(document.getElementById("controls")).opacity === "1");
+  await page.getByRole("button", { name: "Continue" }).click();
+  check("Continue button starts the round", await page.waitForFunction(() => !document.getElementById("stage").hidden, null, { timeout: 5000 }).then(() => true, () => false), "no");
+  await page.mouse.click(195, 100);
+  await page.getByRole("button", { name: "Settings" }).click();
+  check("Settings button stops and shows start screen", await page.evaluate(() => !document.body.classList.contains("running") && !document.getElementById("home").hidden), "not home");
 
+  // 5b. Edit exercise 1 of program B: name + 1 round; used in training and kept after reload
+  const first = page.locator("#list li").first();
+  await first.locator("input").fill("Wall numbers");
+  await first.locator("input").press("Tab");
+  await first.locator("select").first().selectOption("1");
+  await page.reload();
+  await page.getByRole("button", { name: "Program B" }).click();
+  check("edit kept after reload", await page.locator("#list li input").first().inputValue() === "Wall numbers", "lost");
+  const edited = await run([]);
+  check("edited name and rounds used", JSON.stringify(edited.spoken.slice(0, 4)) === JSON.stringify(["Wall numbers", "Say ready", "Stop", "80s dance move with a ball"]), edited.spoken.slice(0, 4));
+  await page.getByRole("button", { name: "Reset exercises to default" }).click();
+  await page.getByRole("button", { name: "Tap again to reset all exercises" }).click();
+  check("reset restores defaults", await page.locator("#list li input").first().inputValue() === "Number wall", "not reset");
   check("no page errors", errors.length === 0, errors);
   await page.close();
 

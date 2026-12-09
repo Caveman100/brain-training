@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-const { PROGRAMS, programForDay, command, buildSteps } = createRequire(import.meta.url)("./logic.js");
+const { PROGRAMS, programForDay, command, buildSteps, mergePrograms } = createRequire(import.meta.url)("./logic.js");
 
 test("programForDay", () => {
   assert.equal(programForDay(new Date(2026, 11, 7)), "A");  // Mon
@@ -44,4 +44,28 @@ test("buildSteps untimed and last exercise", () => {
   assert.deepEqual(s.map(x => x.type), ["announce", "wait", "announce", "wait"]);
   assert.equal(s[1].say, "Say continue for the next exercise");
   assert.equal(s[3].say, "Say continue to finish");
+});
+
+test("mergePrograms: saved edits override defaults, kind is kept", () => {
+  const saved = { B: [{ name: "Wall numbers", rounds: 1, seconds: 90 }] };
+  const p = mergePrograms(PROGRAMS, saved);
+  assert.deepEqual(p.B[0], { name: "Wall numbers", rounds: 1, seconds: 90, kind: "numberwall" });
+  assert.deepEqual(p.B[1], PROGRAMS.B[1]);   // untouched rows keep defaults
+  assert.deepEqual(p.A, PROGRAMS.A);
+  assert.equal(PROGRAMS.B[0].name, "Number wall"); // defaults not mutated
+});
+
+test("mergePrograms: bad saved data falls back to defaults", () => {
+  assert.deepEqual(mergePrograms(PROGRAMS, null), PROGRAMS);
+  assert.deepEqual(mergePrograms(PROGRAMS, "junk"), PROGRAMS);
+  const p = mergePrograms(PROGRAMS, { A: [{ name: "  ", rounds: -3, seconds: 99999 }, { rounds: "x" }] });
+  assert.equal(p.A[0].name, PROGRAMS.A[0].name); // blank name ignored
+  assert.equal(p.A[0].rounds, 0);                 // clamped 0..10
+  assert.equal(p.A[0].seconds, 600);              // clamped 5..600
+  assert.equal(p.A[1].rounds, PROGRAMS.A[1].rounds);
+});
+
+test("mergePrograms: timed exercise with rounds but no seconds gets 60 s", () => {
+  const p = mergePrograms(PROGRAMS, { A: [null, { rounds: 2 }] });
+  assert.deepEqual([p.A[1].rounds, p.A[1].seconds], [2, 60]);
 });
